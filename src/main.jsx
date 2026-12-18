@@ -12,7 +12,6 @@ import Home from './pages/Home.jsx';
 import Upload from './pages/Upload.jsx';
 import { Sales, Gst, Returns, Purchases, Collections, Outstanding, Stock } from './pages/Reports.jsx';
 import { History, Formats, Team, Activity } from './pages/Settings.jsx';
-import Platform from './pages/Platform.jsx';
 import Support from './pages/Support.jsx';
 import { SupportInfo } from './components/Support.jsx';
 import { Icon } from './components/Icons.jsx';
@@ -84,7 +83,6 @@ function App() {
           <Route path="team" element={<Need min="admin"><Team /></Need>} />
           <Route path="activity" element={<Need min="admin"><Activity /></Need>} />
           <Route path="support" element={<Support />} />
-          <Route path="platform" element={user.platform_admin ? <Platform /> : <Navigate to="/" replace />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>

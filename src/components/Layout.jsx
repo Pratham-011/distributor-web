@@ -61,7 +61,7 @@ export default function Layout() {
         <div className="brand"><span className="logo">{Icon.logo}</span><div><b>{user.org_name}</b><small>Reportly</small></div></div>
         <BusinessSwitcher />
 
-        {[...NAV, ...(user.platform_admin ? [{ group: 'Software owner', items: [{ to: '/platform', label: 'Platform admin', icon: Icon.team }] }] : [])].map((g, i) => (
+        {NAV.map((g, i) => (
           <nav className="nav" key={i}>
             {g.group && <div className="nav-group">{g.group}</div>}
             {g.items.filter(it => !it.min || can(user, it.min)).map(it => (
