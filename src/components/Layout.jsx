@@ -4,6 +4,7 @@ import { useAuth, can, ROLE_INFO } from '../auth.jsx';
 import { Icon } from './Icons.jsx';
 import { Notice } from './ui.jsx';
 import { date } from '../format.js';
+import { hasPage, BRANDS, setBrand, useBrand } from '../company.js';
 
 const NAV = [
   { group: null, items: [
@@ -50,8 +51,21 @@ function BusinessSwitcher() {
   );
 }
 
+/** A business with Cadbury and Britannia goods: which company's data the whole app shows. */
+function BrandSwitch() {
+  const brand = useBrand();
+  if (!brand) return null;
+  return (
+    <div className={'brand-switch ' + brand} role="group" aria-label="Whose data to show">
+      <span className="hide-sm">Showing</span>
+      {BRANDS.map(([k, l]) => <button key={k} className={brand === k ? 'on' : ''} aria-pressed={brand === k} onClick={() => setBrand(k)}>{l}</button>)}
+    </div>
+  );
+}
+
 export default function Layout() {
   const { user, signOut } = useAuth();
+  const brand = useBrand();
   const [open, setOpen] = useState(false);
   const loc = useLocation();
   const close = () => setOpen(false);
@@ -64,7 +78,7 @@ export default function Layout() {
         {NAV.map((g, i) => (
           <nav className="nav" key={i}>
             {g.group && <div className="nav-group">{g.group}</div>}
-            {g.items.filter(it => !it.min || can(user, it.min)).map(it => (
+            {g.items.filter(it => (!it.min || can(user, it.min)) && hasPage(user, it.to)).map(it => (
               <NavLink key={it.to} to={it.to} end={it.end} onClick={close}>{it.icon}{it.label}</NavLink>
             ))}
           </nav>
@@ -74,11 +88,13 @@ export default function Layout() {
       <div className="main">
         <header className="topbar">
           <button className="btn small menu-btn" onClick={() => setOpen(true)} aria-label="Open menu">{Icon.menu}</button>
+          <BrandSwitch />
           <div className="spacer" />
           <div className="who"><b>{user.name}</b><small>{ROLE_INFO[user.role].label} · {user.email}</small></div>
           <button className="btn small" onClick={signOut} title="Log out">{Icon.logout}<span className="hide-sm">Log out</span></button>
         </header>
-        <main className="content" key={loc.pathname}>
+        {/* a new company means every number on the page changes: start the page afresh */}
+        <main className="content" key={loc.pathname + (brand || '')}>
           {user.subscription && ['owner', 'admin'].includes(user.role) && user.subscription.days_left <= 7 && (
             <Notice tone="warn">{user.subscription.days_left < 0
               ? <>Your subscription ended on <b>{date(user.subscription.paid_until)}</b>. Please renew to keep using the portal.</>

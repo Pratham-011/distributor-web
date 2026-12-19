@@ -108,6 +108,16 @@ input.otp { font-size: 24px; letter-spacing: .35em; text-align: center; font-wei
 .main { min-width: 0; }
 .topbar { display: flex; align-items: center; gap: 10px; padding: 10px var(--gutter); min-height: 56px; background: #fff; border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; }
 .topbar .spacer { flex: 1; }
+/* Cadbury | Britannia: whose data the whole app shows (a business with both companies' goods) */
+.brand-switch { display: inline-flex; align-items: center; gap: 4px; padding: 3px; border: 1px solid var(--line); border-radius: 999px; background: #f6f7f9; font-size: 13.5px; }
+.brand-switch > span { color: var(--text-2); padding: 0 6px 0 8px; font-weight: 500; }
+.brand-switch button { border: 0; background: transparent; padding: 6px 14px; border-radius: 999px; font: inherit; font-weight: 600; color: var(--text-2); cursor: pointer; min-height: 32px; }
+.brand-switch button:hover { background: #eceef2; }
+.brand-switch.cadbury button.on { background: #5b2a86; color: #fff; }
+.brand-switch.britannia button.on { background: #c8102e; color: #fff; }
+.brand-tag { display: inline-block; vertical-align: middle; margin-left: 10px; padding: 2px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; color: #fff; letter-spacing: 0; }
+.brand-tag.cadbury { background: #5b2a86; }
+.brand-tag.britannia { background: #c8102e; }
 .topbar .who { text-align: right; line-height: 1.25; min-width: 0; font-size: 14px; }
 .topbar .who b, .topbar .who small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .topbar .who small { color: var(--muted); font-size: 12.5px; }
@@ -133,6 +143,20 @@ input.otp { font-size: 24px; letter-spacing: .35em; text-align: center; font-wei
 .kpi .value { font-size: 22px; font-weight: 700; letter-spacing: -.02em; margin-top: 2px; overflow-wrap: anywhere; }
 .kpi .sub { color: var(--muted); font-size: 12.5px; margin-top: 2px; }
 .kpi.blue { border-color: #c9dbf6; background: #f7faff; }
+.kpi.bad { border-color: #f1c4c4; background: #fff7f7; }
+.kpi.bad .value { color: var(--bad); }
+.kpi.good { border-color: #bfe3cc; background: #f6fcf8; }
+.kpi.good .value { color: var(--good); }
+.kpi.warn { border-color: #f0dbb0; background: #fffbf3; }
+/* stock: last count + bought + came back − sold − sent back = should be in the godown */
+.stock-sum { width: 100%; border-collapse: collapse; font-size: 14.5px; }
+.stock-sum td { padding: 7px 4px; border-bottom: 1px dashed var(--line); }
+.stock-sum td.sign { width: 26px; font-weight: 700; color: var(--text-2); text-align: center; }
+.stock-sum td.n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.stock-sum td .sub { display: block; color: var(--muted); font-size: 12.5px; }
+.stock-sum tr.total td { border-bottom: 0; border-top: 2px solid var(--text); font-weight: 700; font-size: 15.5px; }
+.diff-short { color: var(--bad); font-weight: 700; }
+.diff-extra { color: var(--warn); font-weight: 700; }
 
 /* ---------- notices & badges ---------- */
 .notice { display: flex; gap: 10px; padding: 11px 14px; border-radius: 8px; margin-bottom: 14px; align-items: flex-start; font-size: 14.5px; }

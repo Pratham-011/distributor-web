@@ -5,6 +5,7 @@ import { useAuth } from '../auth.jsx';
 import { Icon } from '../components/Icons.jsx';
 import { Notice, PasswordInput } from '../components/ui.jsx';
 import { StateSelect } from '../states.jsx';
+import { COMPANIES } from '../company.js';
 import { SupportInfo } from '../components/Support.jsx';
 
 function Shell({ title, sub, children }) {
@@ -62,7 +63,7 @@ export function Login() {
 export function Register() {
   const { signIn } = useAuth();
   const nav = useNavigate();
-  const [v, on, setV] = useForm({ name: '', email: '', business_name: '', state_code: '', password: '' });
+  const [v, on, setV] = useForm({ name: '', email: '', business_name: '', state_code: '', company: 'cadbury', password: '' });
   const [step, setStep] = useState(1);
   const [sent, setSent] = useState(null);
   const [code, setCode] = useState('');
@@ -104,6 +105,11 @@ export function Register() {
         <label className="field"><span>State where your business is GST-registered</span>
           <StateSelect value={v.state_code} onChange={s => setV(x => ({ ...x, state_code: s }))} />
           <small>The first two digits of your GSTIN. Used to check IGST on out-of-state bills. Not needed if you were invited.</small></label>
+        <label className="field"><span>Whose goods you distribute</span>
+          <select value={v.company} onChange={on('company')}>
+            {COMPANIES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+          </select>
+          <small>Decides which files you upload. Britannia: sales and stock from Britannia's own files. Not needed if you were invited.</small></label>
         <Field label="Password" type="password" required minLength={10} autoComplete="new-password" value={v.password} onChange={on('password')} hint="At least 10 characters." />
         <button className="btn primary big" disabled={busy}>{busy ? 'Please wait…' : 'Send me a code'}</button>
       </form>

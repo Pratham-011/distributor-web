@@ -6,6 +6,7 @@ import { Badge, Notice, Loading } from '../components/ui.jsx';
 import { useDates } from '../components/DateBar.jsx';
 import { useAuth, can } from '../auth.jsx';
 import { inr, num, rangeLabel, dateTime, bytes } from '../format.js';
+import { COMPANY_NAME } from '../company.js';
 
 const DATE_FORMATS = [
   { v: 'DMY', label: 'Day / Month / Year  (31/12/2026)' },
@@ -154,14 +155,14 @@ export default function Upload() {
     const f = { ...byId(id), ...changes };
     // a new header row or file type means new columns: let the server suggest again (and forget accepted corrections)
     const structural = 'header_row' in changes || 'report_type' in changes;
-    // accepting corrections doesn't change the columns, so the saved format still applies
-    const onlyAccepting = Object.keys(changes).every(k => k === 'accepted');
+    // accepting corrections (or saying whose stock it is) doesn't change the columns, so the saved format still applies
+    const onlyAccepting = Object.keys(changes).every(k => k === 'accepted' || k === 'stock_company');
     const accepted = structural ? [] : f.accepted || [];
     update(id, { ...(structural ? { accepted } : changes), checking: true, queue: null });
     const job = newJobId();
     const stop = watchJob(job, st => update(id, { queue: st.state === 'waiting' ? st.ahead : null }));
     try {
-      const body = { header_row: f.header_row, report_type: f.report_type };
+      const body = { header_row: f.header_row, report_type: f.report_type, stock_company: f.stock_company };
       if (!structural) Object.assign(body, { mapping: f.mapping, date_format: f.date_format, accept: accepted });
       const r = await api('/uploads/preview/' + f.token, { method: 'POST', body, headers: { 'X-Job-Id': job } }).finally(stop);
       const before = byId(id);
@@ -182,7 +183,7 @@ export default function Upload() {
       try {
         const r = await api('/uploads/commit', { method: 'POST', headers: { 'X-Job-Id': job }, body: {
           token: f.token, report_type: f.report_type, header_row: f.header_row, mapping: f.mapping, date_format: f.date_format,
-          save_template: f.save_template, template_name: f.template_name || undefined, accept: f.accepted || [] } });
+          save_template: f.save_template, template_name: f.template_name || undefined, accept: f.accepted || [], stock_company: f.stock_company } });
         update(f.uid, { saving: false, result: r, open: false });
       } catch (e) {
         update(f.uid, { saving: false, saveError: e.message, check: e.data?.issues ? { ...f.check, errors: true, issues: e.data.issues } : f.check, open: true });
@@ -215,7 +216,7 @@ export default function Upload() {
           <span style={{ color: 'var(--primary)' }}>{Icon.cloud}</span>
           <h2>Click here to choose files</h2>
           <p className="muted">or drag and drop them here</p>
-          <p className="small muted">Sales, Purchase, Credit Note, Debit Note, Receipt Book, Outstanding, Stock Statement · .xls, .xlsx or .csv · up to {meta.max_file_mb || 25} MB each</p>
+          <p className="small muted">{(meta.types || []).map(t => t.label).join(', ')}{meta.types?.length ? ' · ' : ''}.xls, .xlsx or .csv · up to {meta.max_file_mb || 25} MB each</p>
           <span className="btn primary" style={{ marginTop: 6 }}>Choose files</span>
         </div>
       )}
@@ -309,6 +310,15 @@ function FileCard({ f, meta, busy, onChange, onRecheck, onUndo, onRemove, onDele
           title="Take this file out of the list. Nothing is saved.">{Icon.close} Remove</button>}
       </div>
 
+      {!f.error && !f.result && f.report_type === 'stock' && f.stock_companies && (
+        <div className="fc-body">
+          <label className="field" style={{ maxWidth: 320 }}><span>Whose stock is this?</span>
+            <select value={f.stock_company || ''} disabled={busy || f.checking} onChange={e => onRecheck({ stock_company: e.target.value })}>
+              {f.stock_companies.map(k => <option key={k} value={k}>{COMPANY_NAME[k]}</option>)}
+            </select></label>
+          <p className="small muted" style={{ margin: '4px 0 0' }}>We chose this from the item codes in the file. Each company's stock is counted from its own stock counts.</p>
+        </div>
+      )}
       {!f.open && !f.error && !f.result && !f.check?.errors && f.report_type && (
         <div className="fc-body small">
           <span className="muted">{f.template ? `Recognised as your saved format “${f.template.name}”. ` : 'First time we see this format. We matched the columns for you and they will be remembered. '}</span>

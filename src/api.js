@@ -1,3 +1,5 @@
+import { activeBrand } from './company.js';
+
 const BASE = (import.meta.env.VITE_API_URL || '/api').replace(/\/+$/, '');
 const KEY = 'dr_token';
 
@@ -18,7 +20,15 @@ export class ApiError extends Error {
   constructor(status, data) { super(data?.error || 'Something went wrong. Please try again.'); this.status = status; this.data = data; }
 }
 
+// a business with both companies' goods: reports show the company switched to (unless the call names one itself)
+const withBrand = path => {
+  const b = activeBrand();
+  if (!b || !path.startsWith('/reports/') || /[?&]company=/.test(path)) return path;
+  return path + (path.includes('?') ? '&' : '?') + 'company=' + b;
+};
+
 export async function api(path, { method = 'GET', body, form, headers: extra } = {}) {
+  path = withBrand(path);
   const headers = { ...extra };
   const t = getToken();
   if (t) headers.Authorization = 'Bearer ' + t;

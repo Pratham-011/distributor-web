@@ -4,6 +4,7 @@ import { useAuth, can } from '../auth.jsx';
 import { Card, Badge, Notice } from '../components/ui.jsx';
 import { SupportInfo } from '../components/Support.jsx';
 import { StateSelect } from '../states.jsx';
+import { COMPANIES } from '../company.js';
 import { date, dateTime } from '../format.js';
 
 const STATUS = { new: ['Sent', 'info'], in_progress: ['Being handled', 'warn'], done: ['Done', 'good'], rejected: ['Not possible', 'bad'] };
@@ -62,7 +63,7 @@ function RequestForm({ onSent }) {
     ...(user.role === 'owner' ? [['add_business', 'Add another business']] : []),
     ['other', 'Something else'],
   ];
-  const blank = { kind: 'support', message: '', how_many: 1, business_name: '', state_code: '', login: 'same', owner_name: '', owner_email: '' };
+  const blank = { kind: 'support', message: '', how_many: 1, business_name: '', state_code: '', company: user.company || 'cadbury', login: 'same', owner_name: '', owner_email: '' };
   const [v, setV] = useState(blank);
   const [msg, setMsg] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -70,7 +71,7 @@ function RequestForm({ onSent }) {
   async function submit(e) {
     e.preventDefault(); setMsg(null); setBusy(true);
     const payload = v.kind === 'add_business'
-      ? { business_name: v.business_name, state_code: v.state_code, login: v.login, owner_name: v.owner_name, owner_email: v.owner_email }
+      ? { business_name: v.business_name, state_code: v.state_code, company: v.company, login: v.login, owner_name: v.owner_name, owner_email: v.owner_email }
       : v.kind === 'add_user' ? { how_many: v.how_many } : {};
     try {
       const r = await api('/requests', { method: 'POST', body: { kind: v.kind, message: v.message, payload } });
@@ -91,6 +92,8 @@ function RequestForm({ onSent }) {
             <div className="form-row">
               <label className="field"><span>New business name</span><input type="text" required value={v.business_name} onChange={set('business_name')} /></label>
               <label className="field"><span>GST state</span><StateSelect required value={v.state_code} onChange={s => setV({ ...v, state_code: s })} /></label>
+              <label className="field"><span>Whose goods it distributes</span>
+                <select value={v.company} onChange={set('company')}>{COMPANIES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
             </div>
             <fieldset className="choice">
               <legend>Who will use the new business?</legend>

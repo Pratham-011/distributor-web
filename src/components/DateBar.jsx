@@ -1,6 +1,8 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import { api } from '../api.js';
 import { toISO, rangeLabel, date, rupees, num } from '../format.js';
+import { useAuth } from '../auth.jsx';
+import { isBritannia, activeBrand } from '../company.js';
 
 const Ctx = createContext(null);
 
@@ -16,8 +18,13 @@ export function DateProvider({ children }) {
     setDates(d);
     setRange(r => (!r || (jump && r.preset !== 'custom') ? initial(d) : r));
   }).catch(() => setRange(r => r || presets(null).today));
-  useEffect(() => { refresh(); }, []);
-  return <Ctx.Provider value={{ range, setRange, dates, refresh, settle, setSettle }}>{children}</Ctx.Provider>;
+  // switching between Cadbury and Britannia: that company's uploaded days (the chosen dates stay)
+  const brand = activeBrand();
+  useEffect(() => { refresh(); }, [brand]);
+  // Britannia businesses have no Delivery Report Collection, so every bill always counts
+  const { user } = useAuth();
+  const shown = isBritannia(user) ? 'all' : settle;
+  return <Ctx.Provider value={{ range, setRange, dates, refresh, settle: shown, setSettle }}>{children}</Ctx.Provider>;
 }
 export const useDates = () => useContext(Ctx);
 /** "&settle=settled" for report calls ("" when every bill is shown). */
@@ -33,15 +40,18 @@ const SETTLE = [['all', 'All bills'], ['settled', 'Settled'], ['unsettled', 'Uns
  */
 export function SettleFilter({ summary = true, note, choices = SETTLE }) {
   const { range, settle, setSettle } = useDates();
+  const { user } = useAuth();
+  const off = isBritannia(user);   // no Delivery Report Collection: nothing to split
   const current = choices.some(([k]) => k === settle) ? settle : 'all';
   const [s, setS] = useState(null);
   useEffect(() => {
-    if (!summary || !range) return undefined;
+    if (off || !summary || !range) return undefined;
     let live = true;
     setS(null);
     api(`/reports/settlement?from=${range.from}&to=${range.to}`).then(d => live && setS(d)).catch(() => {});
     return () => { live = false; };
-  }, [summary, range?.from, range?.to]);
+  }, [off, summary, range?.from, range?.to]);
+  if (off) return null;
   return (
     <div className="no-print settle-bar">
       <div className="datebar" role="group" aria-label="Which bills">

@@ -7,8 +7,12 @@ import { useDates } from '../components/DateBar.jsx';
 import { Icon } from '../components/Icons.jsx';
 import { num, rangeLabel, dateTime, bytes } from '../format.js';
 import { StateSelect, STATE_NAME } from '../states.jsx';
+import { COMPANY_NAME } from '../company.js';
 
-const TYPE_LABEL = { sales: 'Sales Register', purchase: 'Purchase Register', credit_note: 'Credit Note Register', debit_note: 'Debit Note Register', receipt: 'Receipt Book', outstanding: 'Outstanding Debtors', stock: 'Stock Statement', delivery: 'Delivery Report Collection', collection: 'Daily Sales Collection Report' };
+const TYPE_LABEL = { sales: 'Sales Register', purchase: 'Purchase Register', credit_note: 'Credit Note Register', debit_note: 'Debit Note Register', receipt: 'Receipt Book', outstanding: 'Outstanding Debtors', stock: 'Stock Statement', delivery: 'Delivery Report Collection', collection: 'Daily Sales Collection Report',
+  br_sales: 'Britannia Daily Client Sheet', br_wholesale: 'Britannia Wholesale', br_purchase: 'Britannia Purchase (SAP export)', br_credit: 'Britannia Credit Notes (goods sent back)' };
+// whose goods a file is about: said for a Stock Statement (one company's stock), and for every file of a business with both
+const typeName = (r, all) => (TYPE_LABEL[r.report_type] || r.report_type) + ((all || r.report_type === 'stock') && r.company ? ` (${COMPANY_NAME[r.company] || r.company})` : '');
 
 function useLoad(path) {
   const [s, set] = useState({ loading: true });
@@ -55,7 +59,7 @@ export function History() {
           {!s.data.uploads.length ? <Empty title="Nothing uploaded yet" /> : (
             <DataTable stack="wide" fileName="Upload history" rows={s.data.uploads} cols={[
               { key: 'created_at', label: 'Uploaded', render: (v, r) => <><span className="nowrap">{dateTime(v)}</span><span className="sub">by {r.uploaded_by || '—'}</span></>, excel: r => dateTime(r.created_at) },
-              { key: 'report_type', label: 'File', render: (v, r) => <>{TYPE_LABEL[v]}<span className="sub" style={{ overflowWrap: 'anywhere' }}>{r.file_name} · {bytes(r.stored_bytes)}</span></>, excel: r => TYPE_LABEL[r.report_type] },
+              { key: 'report_type', label: 'File', render: (v, r) => <>{typeName(r, user.company === 'both')}<span className="sub" style={{ overflowWrap: 'anywhere' }}>{r.file_name} · {bytes(r.stored_bytes)}</span></>, excel: r => typeName(r, user.company === 'both') },
               { key: 'period_from', label: 'For dates', render: (v, r) => v ? rangeLabel(v, r.period_to) : '—', excel: r => rangeLabel(r.period_from, r.period_to) },
               { key: 'row_count', label: 'Rows', num: 1, render: num },
               { key: 'status', label: 'Status', render: (v, r) => v === 'undone' ? <><Badge>Undone</Badge><span className="sub">{r.undone_by ? `by ${r.undone_by}, ` : ''}{dateTime(r.undone_at)}</span></>
@@ -100,16 +104,19 @@ export function Formats() {
         <p className="muted">When you match columns for a file once, it is saved here. Files with the same columns are then recognised automatically. If your billing software changes its export, you will be asked to match the new columns.</p></div></div>
       {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
       {s.loading || !meta ? <Loading /> : s.error ? <Notice tone="bad">{s.error}</Notice> : !s.data.templates.length ? <Card><Empty title="No saved formats yet">Upload files once and the formats will appear here.</Empty></Card> : (
-        s.data.templates.map(t => (
-          <Card key={t.id} title={t.name} desc={`${TYPE_LABEL[t.report_type]} · used ${t.times_used} time(s) · last changed ${dateTime(t.updated_at)}${t.created_by ? ' by ' + t.created_by : ''}`}
+        s.data.templates.map(t => {
+          // a format of a file this business can no longer upload (its brand was changed): shown, but not editable
+          const fields = meta.fields[t.report_type];
+          return (
+          <Card key={t.id} title={t.name} desc={`${TYPE_LABEL[t.report_type] || t.report_type} · used ${t.times_used} time(s) · last changed ${dateTime(t.updated_at)}${t.created_by ? ' by ' + t.created_by : ''}`}
             actions={edit?.id !== t.id && <span className="row-actions">
-              <button className="btn small" onClick={() => setEdit(JSON.parse(JSON.stringify(t)))}>Change</button>
+              {fields && <button className="btn small" onClick={() => setEdit(JSON.parse(JSON.stringify(t)))}>Change</button>}
               {can(user, 'admin') && <button className="btn small danger" onClick={() => remove(t)}>Forget</button>}</span>}>
             {edit?.id === t.id ? (
               <>
                 <label className="field" style={{ maxWidth: 420 }}><span>Name</span><input type="text" value={edit.name} onChange={e => setEdit({ ...edit, name: e.target.value })} /></label>
                 <div className="table-wrap"><table className="map-table"><thead><tr><th>We need</th><th>Column in the file</th></tr></thead><tbody>
-                  {meta.fields[t.report_type].map(f => (
+                  {fields.map(f => (
                     <tr key={f.key}><td>{f.label}{f.required && <span className="req">*</span>}</td><td>
                       <select value={edit.mapping[f.key] || ''} onChange={e => { const m = { ...edit.mapping }; if (e.target.value) m[f.key] = e.target.value; else delete m[f.key]; setEdit({ ...edit, mapping: m }); }}>
                         <option value="">— Not in this file —</option>{t.headers.map(h => <option key={h}>{h}</option>)}
@@ -117,13 +124,16 @@ export function Formats() {
                 </tbody></table></div>
                 <div className="actions" style={{ marginTop: 14 }}><button className="btn primary" onClick={save}>Save changes</button><button className="btn" onClick={() => setEdit(null)}>Cancel</button></div>
               </>
+            ) : !fields ? (
+              <p className="small muted" style={{ margin: 0 }}>This business no longer uploads this kind of file, so this format is not used.</p>
             ) : (
               <p className="small muted" style={{ margin: 0 }}>
-                {meta.fields[t.report_type].filter(f => t.mapping[f.key]).map(f => `${f.label} ← “${t.mapping[f.key]}”`).join('  ·  ')}
+                {fields.filter(f => t.mapping[f.key]).map(f => `${f.label} ← “${t.mapping[f.key]}”`).join('  ·  ')}
               </p>
             )}
           </Card>
-        ))
+          );
+        })
       )}
     </>
   );

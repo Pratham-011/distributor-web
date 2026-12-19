@@ -5,6 +5,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import './styles.css';
 import { AuthProvider, useAuth, can } from './auth.jsx';
 import { DateProvider } from './components/DateBar.jsx';
+import { hasPage, syncBrand, useBrand } from './company.js';
 import Layout from './components/Layout.jsx';
 import { Loading, Notice } from './components/ui.jsx';
 import { Login, Register, Forgot } from './pages/Auth.jsx';
@@ -52,9 +53,17 @@ function Need({ min, children }) {
   const { user } = useAuth();
   return can(user, min) ? children : <Navigate to="/" replace />;
 }
+// pages a Britannia business doesn't have (money received, money to collect, GST)
+function Has({ to, children }) {
+  const { user } = useAuth();
+  return hasPage(user, to) ? children : <Navigate to="/" replace />;
+}
 
 function App() {
   const { user, ready, offline, blocked } = useAuth();
+  // a business with both companies' goods: the whole app shows the company switched to
+  syncBrand(user);
+  useBrand();
   // a free Render server can take about a minute to wake up; say so instead of spinning silently
   if (!ready) return <Loading text={offline ? 'Cannot reach the server yet. If it was asleep it takes up to a minute to start. Trying again…' : 'Loading…'} />;
   if (blocked) return <Blocked info={blocked} />;
@@ -72,11 +81,11 @@ function App() {
           <Route index element={<Home />} />
           <Route path="upload" element={<Need min="writer"><Upload /></Need>} />
           <Route path="sales" element={<Sales />} />
-          <Route path="gst" element={<Gst />} />
+          <Route path="gst" element={<Has to="/gst"><Gst /></Has>} />
           <Route path="returns" element={<Returns />} />
           <Route path="purchases" element={<Purchases />} />
-          <Route path="collections" element={<Collections />} />
-          <Route path="outstanding" element={<Outstanding />} />
+          <Route path="collections" element={<Has to="/collections"><Collections /></Has>} />
+          <Route path="outstanding" element={<Has to="/outstanding"><Outstanding /></Has>} />
           <Route path="stock" element={<Stock />} />
           <Route path="history" element={<History />} />
           <Route path="formats" element={<Need min="writer"><Formats /></Need>} />

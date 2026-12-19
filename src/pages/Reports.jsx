@@ -10,16 +10,20 @@ import { useDebounced } from '../components/ui.jsx';
 import { AGE_SHADES } from './Home.jsx';
 import { short, inr, num, pct, date, dateShort, rupees, titleCase, rangeLabel } from '../format.js';
 import { useEffect } from 'react';
+import { isBritannia, activeBrand, COMPANY_NAME } from '../company.js';
 
 const money = v => inr(v);
 function Head({ title, sub, period }) {
   const { user } = useAuth();
+  // a business with both companies: say whose numbers these are, on screen and on paper
+  const brand = activeBrand();
+  const printed = brand ? `${title} (${COMPANY_NAME[brand]})` : title;
   return (
     <>
-      <PrintHeader title={title} sub={sub} period={period} />
+      <PrintHeader title={printed} sub={sub} period={period} />
       <div className="page-head">
-        <div className="grow"><h1>{title}</h1>{sub && <p className="muted">{sub}</p>}</div>
-        <button className="btn no-print" onClick={() => printReport(`${title} - ${user.org_name}${period ? ' - ' + period : ''}`)}>{Icon.print} Print</button>
+        <div className="grow"><h1>{title}{brand && <span className={'brand-tag ' + brand}>{COMPANY_NAME[brand]}</span>}</h1>{sub && <p className="muted">{sub}</p>}</div>
+        <button className="btn no-print" onClick={() => printReport(`${printed} - ${user.org_name}${period ? ' - ' + period : ''}`)}>{Icon.print} Print</button>
       </div>
     </>
   );
@@ -53,8 +57,10 @@ const nothing = (what, type) => <Nothing what={what} type={type} />;
 
 // ------------------------------------------------------------------ Sales
 export function Sales() {
+  const { user } = useAuth();
+  const br = isBritannia(user);   // no B2B split and no settled bills in Britannia's files
   return (
-    <Frame title="Sales" sub="From the Sales Register" name="sales">
+    <Frame title="Sales" sub={br ? 'From the Daily Client Sheets and wholesale bills' : 'From the Sales Register'} name="sales">
       {d => !d.totals.lines ? nothing('sales', 'sales') : (
         <>
           <div className="kpis">
@@ -86,12 +92,12 @@ export function Sales() {
               <DataTable fileName="Bill series" rows={d.series} cols={[{ key: 'name', label: 'Series' }, { key: 'invoices', label: 'Bills', num: 1 },
                 { key: 'taxable', label: 'Sales', num: 1, render: money }, { key: 'avg', label: 'Average bill', num: 1, render: (_, r) => money(Number(r.taxable) / r.invoices), excel: r => (Number(r.taxable) / r.invoices).toFixed(2) }]} />
             </Card>
-            <Card title="Registered (B2B) and unregistered (B2C)">
+            {!br && <Card title="Registered (B2B) and unregistered (B2C)">
               <DataTable fileName="B2B B2C" rows={d.b2b} cols={[{ key: 'name', label: 'Type' }, { key: 'invoices', label: 'Bills', num: 1 },
                 { key: 'taxable', label: 'Sales', num: 1, render: money }, { key: 'tax', label: 'GST', num: 1, render: money }]} />
-            </Card>
+            </Card>}
           </div>
-          <SettlementCheck />
+          {!br && <SettlementCheck />}
         </>
       )}
     </Frame>
@@ -496,18 +502,22 @@ const inOut = (a, b, note) => (v, i) => (
 );
 
 export function Stock() {
+  const [company, setCompany] = useState('');
   const [asOn, setAsOn] = useState('');
   const { settle } = useDates();
-  const sq = stockQ(settle);
   const [s, setS] = useState({ loading: true });
   const [filter, setFilter] = useState('all');
   const [q, setQ] = useState('');
+  const shownCompany = s.data?.company;
+  // Britannia's files have no settled / unsettled bills
+  const sq = shownCompany === 'britannia' ? '' : stockQ(settle);
+  const cq = company ? `&company=${company}` : '';
   useEffect(() => {
     let live = true;
     setS(x => ({ ...x, loading: true }));
-    api('/reports/stock?' + (asOn ? `as_on=${asOn}` : '') + sq).then(data => live && setS({ data })).catch(e => live && setS({ error: e.message }));
+    api('/reports/stock?' + (asOn ? `as_on=${asOn}` : '') + sq + cq).then(data => live && setS({ data })).catch(e => live && setS({ error: e.message }));
     return () => { live = false; };
-  }, [asOn, sq]);
+  }, [asOn, sq, cq]);
   const d = s.data;
   const L = d?.limits || {};
   const FILTERS = [['all', 'All items'], ['out', 'Out of stock'], ['low', `Low (under ${L.low} days)`], ['excess', `Too much (over ${L.excess} days)`],
@@ -515,14 +525,26 @@ export function Stock() {
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const items = (d?.items || []).filter(i => (filter === 'all' || (filter === 'near_expiry' ? i.near_expiry : i.status === filter))
     && words.every(w => `${i.name} ${i.code} ${i.brand}`.toLowerCase().includes(w)));
+  const name = d?.companies?.find(c => c.key === d.company)?.name;
+  // a business with both companies switches at the top of the page; here only for files of a company it no longer has
+  const several = d?.companies?.length > 1 && !activeBrand();
   return (
     <>
-      <Head title="Stock" sub="Counted from your uploaded Purchase, Sales, Credit Note and Debit Note files" period={d?.as_on && `Stock as on ${date(d.as_on)}${sq ? ' · Settled bills only' : ''}`} />
-      <SettleFilter summary={false} choices={STOCK_CHOICES} note="Settled only: stock goes out only for settled bills (and comes back only for their credit notes); purchases always count." />
+      <Head title={several && name ? `Stock: ${name}` : 'Stock'} sub="Counted from your uploaded stock counts (Stock Statements), purchases, sales and returns"
+        period={d?.as_on && `Stock as on ${date(d.as_on)}${sq ? ' · Settled bills only' : ''}`} />
+      {several && (
+        <div className="datebar no-print" role="group" aria-label="Whose stock" style={{ marginBottom: 12 }}>
+          <span className="small muted">Whose stock</span>
+          {d.companies.map(c => <button key={c.key} className={'chip' + (d.company === c.key ? ' on' : '')}
+            onClick={() => { setCompany(c.key); setAsOn(''); setFilter('all'); }}>{c.name}</button>)}
+          <span className="small muted">Each company's stock is counted from its own files and stock counts.</span>
+        </div>
+      )}
+      {shownCompany !== 'britannia' && <SettleFilter summary={false} choices={STOCK_CHOICES} note="Settled only: stock goes out only for settled bills (and comes back only for their credit notes); purchases always count." />}
       {s.error && <Notice tone="bad">{s.error}</Notice>}
       {s.loading && !d ? <ReportSkeleton /> : !d?.as_on ? (
         <Card><Empty title="No purchases or sales uploaded yet">
-          <p>Stock is counted from your Purchase, Sales, Credit Note and Debit Note files. Upload them on the <b>Upload files</b> page.</p>
+          <p>Stock is counted from your stock count (Stock Statement), Purchase, Sales and return files. Upload them on the <b>Upload files</b> page.</p>
         </Empty></Card>
       ) : (
         <>
@@ -533,25 +555,20 @@ export function Stock() {
             {asOn && asOn !== d.latest && <button className="chip" onClick={() => setAsOn('')}>Latest ({date(d.latest)})</button>}
           </div>
           {s.loading ? <ReportSkeleton kpis={4} /> : <>
-            <div className="kpis k3">
+            <div className="grid two">
+              <StockSum d={d} />
+              <StockCheck company={d.company} />
+            </div>
+            <div className="kpis k3" style={{ marginTop: 14 }}>
               <Kpi tone="blue" label="Stock value" value={short(d.summary.value)} title={inr(d.summary.value)}
                 sub={`${num(d.summary.items)} items · ${num(d.summary.qty)} units${d.summary.unvalued ? ` · ${num(d.summary.unvalued)} without a purchase rate` : ''}`} />
               <Kpi label="Out of stock" value={num(d.summary.out)} sub="items selling, none left" />
               <Kpi label={`Low stock (under ${L.low} days)`} value={num(d.summary.low)} sub="items to reorder soon" />
               <Kpi label={`Too much (over ${L.excess} days)`} value={short(d.summary.excess_value)} sub="stock value above need" />
               <Kpi label="Not selling" value={short(d.summary.no_sales_value)} sub={`${num(d.summary.no_sales)} items with no sales in 30 days`} />
-              <Kpi label="Check: minus stock" value={num(d.summary.minus)} sub="sold more than came in, in your files" />
+              <Kpi tone={d.summary.minus ? 'bad' : undefined} label="Check: minus stock" value={num(d.summary.minus)} sub="items sold more than came in" />
             </div>
-            <Notice tone="info"><p className="small">
-              {d.base
-                ? <>Starting from your <b>Stock Statement of {date(d.base)}</b>, plus purchases and returns from shops, minus sales and returns to the company, uploaded after it up to {date(d.as_on)}.</>
-                : <>Counted from your uploaded files from <b>{date(d.first)}</b> to <b>{date(d.as_on)}</b>: purchases + returns from shops − sales − returns to the company.
-                  Stock you already had before {date(d.first)} is not in these files, so some items can show less (or minus) stock.
-                  To fix that, upload a <b>Stock Statement</b> once (optional): the count then starts from it.</>}
-              {' '}<b>Sold per day</b> is the average over the {num(d.sales_days)} day{d.sales_days === 1 ? '' : 's'} with sales uploaded in the 30 days up to {date(d.as_on)}.
-              Value is quantity × the latest purchase rate.
-            </p></Notice>
-            <Card className="stock-items" title="Items" desc={<span className="no-print">Click a column name to sort. Download Excel gives exactly what is shown.</span>}>
+            <Card className="stock-items" title="Items" desc={<span className="no-print">Click an item to see every purchase, sale and return of it. Click a column name to sort. Download Excel gives exactly what is shown.</span>}>
               <div className="form-row no-print" style={{ marginBottom: 12 }}>
                 <div className="datebar" role="group" aria-label="Show" style={{ flex: '1 1 100%' }}>
                   {FILTERS.map(([k, l]) => <button key={k} className={'chip' + (filter === k ? ' on' : '')} onClick={() => setFilter(k)}>{l}</button>)}
@@ -559,13 +576,14 @@ export function Stock() {
                 <label className="field search-field"><span>Search</span>
                   <input type="search" placeholder="Item name, code or brand" value={q} onChange={e => setQ(e.target.value)} /></label>
               </div>
-              <DataTable stack="wide" fileName={`Stock ${d.as_on}`} rows={items} empty="No items match." rowKey={i => i.code} expand={i => <ItemLedger code={i.code} asOn={d.as_on} />}
+              <DataTable stack="wide" fileName={`Stock ${name ? name + ' ' : ''}${d.as_on}`} rows={items} empty="No items match." rowKey={i => i.code}
+                expand={i => <ItemLedger code={i.code} asOn={d.as_on} company={d.company} />}
                 cols={[
                   { key: 'code', label: 'SKU code', render: v => <span className="nowrap">{v}</span> },
                   { key: 'name', label: 'Item name', render: (v, i) => <>{v || '—'}{i.brand && <span className="sub">{i.brand}</span>}</> },
                   { key: 'brand', label: 'Brand', excelOnly: true },
                   { key: 'mrp', label: 'MRP', num: 1, render: v => v == null ? '—' : <span className="nowrap">{inr(v, Number(v) % 1 ? 2 : 0)}</span>, excel: i => i.mrp },
-                  ...(d.base ? [{ key: 'opening', label: 'Opening', num: 1, render: units }] : []),
+                  ...(d.base ? [{ key: 'opening', label: 'Last count', num: 1, render: units }] : []),
                   { key: 'bought', label: 'Came in', num: 1, render: inOut('bought', 'returned_in', n => `+${n} returns`), sortValue: i => Number(i.bought) + Number(i.returned_in),
                     excel: i => Number(i.bought) + Number(i.returned_in) },
                   { key: 'sold', label: 'Went out', num: 1, render: inOut('sold', 'returned_out', n => `${n} to company`), sortValue: i => Number(i.sold) + Number(i.returned_out),
@@ -595,16 +613,152 @@ export function Stock() {
           </>}
         </>
       )}
-      <StockMovement />
+      {d?.company && <StockMovement company={d.company} />}
+    </>
+  );
+}
+
+/** The whole stock in one sum: last count + bought + came back − sold − sent back = should be in the godown. */
+function StockSum({ d }) {
+  const t = d.totals, v = d.totals_value;
+  const row = (sign, label, sub, k, cls) => (
+    <tr className={cls}><td className="sign">{sign}</td><td>{label}{sub && <span className="sub">{sub}</span>}</td>
+      <td className="n">{units(t[k])}</td><td className="n">{Number(v[k]) ? inr(v[k], 0) : '—'}</td></tr>
+  );
+  return (
+    <Card title="How your stock adds up" desc={`Every item together, as on ${date(d.as_on)}. Units and value at the latest purchase rate.`}>
+      <table className="stock-sum"><tbody>
+        {d.base
+          ? row('', 'Last stock count', `Stock Statement of ${date(d.base)}`, 'opening')
+          : row('', 'Stock before your first file', `${date(d.first)}: not in any file, counted as 0`, 'opening')}
+        {row('+', 'Bought from the company', 'purchases', 'bought')}
+        {row('+', 'Came back from shops', 'returns (credit notes)', 'returned_in')}
+        {row('−', 'Sold', 'sales bills', 'sold')}
+        {row('−', 'Sent back to the company', 'returns (debit notes)', 'returned_out')}
+        {row('=', `Should be in the godown on ${date(d.as_on)}`, null, 'qty', 'total')}
+      </tbody></table>
+      {d.summary.minus > 0 && <Notice tone="warn"><p className="small">
+        <b>{num(d.summary.minus)} item{d.summary.minus === 1 ? '' : 's'} sold more than came in</b> ({units(d.summary.minus_qty)} units).
+        A purchase or stock count file may be missing, or bills were made for goods that were not in stock. See <b>Check: minus</b> in the items below.</p></Notice>}
+      {!d.base && <p className="small muted" style={{ marginBottom: 0 }}>Upload a stock count (Stock Statement) to start from real stock. Upload one more later and the <b>Stock check</b> shows whether anything went missing in between.</p>}
+    </Card>
+  );
+}
+
+const CHECK_STATUS = { short: ['Missing', 'bad'], extra: ['Extra', 'warn'], ok: ['Matches', 'good'] };
+
+/**
+ * Stock check: between two stock counts, what the files say should be in the godown against what was counted.
+ * The way to find stock that leaves without a bill.
+ */
+function StockCheck({ company }) {
+  const [pick, setPick] = useState({});
+  const [s, setS] = useState({ loading: true });
+  const [show, setShow] = useState('diff');
+  useEffect(() => { setPick({}); }, [company]);
+  useEffect(() => {
+    let live = true;
+    setS(x => ({ ...x, loading: true }));
+    const p = new URLSearchParams({ company, ...(pick.from ? { from: pick.from } : {}), ...(pick.to ? { to: pick.to } : {}) });
+    api('/reports/stock/check?' + p).then(data => live && setS({ data })).catch(e => live && setS({ error: e.message }));
+    return () => { live = false; };
+  }, [company, pick.from, pick.to]);
+  const d = s.data, c = d?.check;
+  let body;
+  if (s.error) body = <Notice tone="bad">{s.error}</Notice>;
+  else if (!d) body = [80, 64, 72].map((w, i) => <span key={i} className="sk sk-row" style={{ width: w + '%' }} />);
+  else if (!c) body = (
+    <>
+      <p>Count the stock in your godown and upload the count (Stock Statement) for that day. {d.counts.length === 1
+        ? <>You have one count, of <b>{date(d.counts[0].d)}</b>. Upload the next one and this check shows:</>
+        : <>With two counts uploaded, this check shows:</>}</p>
+      <ul className="small" style={{ margin: '0 0 0 18px', padding: 0 }}>
+        <li>what should be in the godown on the second count: first count + bought + came back − sold − sent back</li>
+        <li>what was really counted</li>
+        <li>every item that is <b>missing</b> or <b>extra</b>, with its value</li>
+      </ul>
+    </>
+  );
+  else {
+    const t = c.totals, clean = !c.items_short && !c.items_extra;
+    const rows = c.items.filter(i => show === 'all' || (show === 'diff' ? i.status !== 'ok' : i.status === show));
+    body = (
+      <>
+        <div className="inline-fields no-print">
+          <label className="field"><span>From the count of</span>
+            <select value={c.from} onChange={e => setPick({ ...pick, from: e.target.value, to: c.to })}>
+              {d.counts.filter(x => x.d < c.to).map(x => <option key={x.d} value={x.d}>{date(x.d)} · {num(x.items)} items</option>)}
+            </select></label>
+          <label className="field"><span>To the count of</span>
+            <select value={c.to} onChange={e => setPick({ to: e.target.value })}>
+              {d.counts.slice(0, -1).map(x => <option key={x.d} value={x.d}>{date(x.d)} · {num(x.items)} items</option>)}
+            </select></label>
+        </div>
+        <table className="stock-sum"><tbody>
+          <tr><td className="sign" /><td>Counted on {date(c.from)}</td><td className="n">{units(t.opening)}</td></tr>
+          <tr><td className="sign">+</td><td>Bought, and came back from shops</td><td className="n">{units(Number(t.bought) + Number(t.returned_in))}</td></tr>
+          <tr><td className="sign">−</td><td>Sold, and sent back to the company</td><td className="n">{units(Number(t.sold) + Number(t.returned_out))}</td></tr>
+          <tr className="total"><td className="sign">=</td><td>Should have been there on {date(c.to)}</td><td className="n">{units(t.expected)}</td></tr>
+          <tr><td className="sign" /><td><b>Really counted on {date(c.to)}</b></td><td className="n"><b>{units(t.counted)}</b></td></tr>
+        </tbody></table>
+        <div className="kpis k3" style={{ marginTop: 10 }}>
+          <Kpi tone={c.items_short ? 'bad' : 'good'} label="Missing" value={c.items_short ? inr(t.short_value, 0) : 'Nothing'}
+            sub={c.items_short ? `${num(c.items_short)} items · ${units(t.short_qty)} units less than the files say` : 'no item is short'} />
+          <Kpi tone={c.items_extra ? 'warn' : 'good'} label="Extra" value={c.items_extra ? inr(t.extra_value, 0) : 'Nothing'}
+            sub={c.items_extra ? `${num(c.items_extra)} items · ${units(t.extra_qty)} units more than the files say` : 'no item is over'} />
+          <Kpi label="Items that match" value={`${num(c.items_ok)} of ${num(c.items_checked)}`} sub="counted exactly what the files say" />
+        </div>
+        {clean && <Notice tone="good"><p className="small"><b>Every item matches.</b> Nothing went missing between {date(c.from)} and {date(c.to)}.</p></Notice>}
+        {c.days_without_sales.length > 0 && <Notice tone="warn"><p className="small">
+          <b>No sales file for {num(c.days_without_sales.length)} day{c.days_without_sales.length === 1 ? '' : 's'}</b> between these counts:{' '}
+          {c.days_without_sales.slice(0, 12).map(dateShort).join(', ')}{c.days_without_sales.length > 12 ? ' …' : ''}.
+          If you sold on these days, upload those sales files first: until then their sales show as missing stock.</p></Notice>}
+        {!clean && <p className="small muted">
+          <b className="diff-short">Missing</b> means goods left the godown without a bill: taken, given free, damaged, or a sales or return file is not uploaded.{' '}
+          <b className="diff-extra">Extra</b> means goods are there that the files don't show coming in: a purchase file is missing, or a bill was made but the goods were not sent.
+          {t.unvalued > 0 && <> {num(t.unvalued)} item{t.unvalued === 1 ? ' has' : 's have'} no purchase rate, so {t.unvalued === 1 ? 'its' : 'their'} value is not in the totals.</>}</p>}
+      </>
+    );
+  }
+  return (
+    <>
+      <Card title="Stock check: counted vs your files" desc="Between two stock counts, did anything go missing?">{body}</Card>
+      {c && !(c.items_short === 0 && c.items_extra === 0 && show === 'diff') && (
+        <Card className="stock-items" title={`Stock check, item by item: ${date(c.from)} to ${date(c.to)}`}
+          desc={<span className="no-print">Biggest value first. Click an item to see every bill between the two counts.</span>}>
+          <div className="datebar no-print" role="group" aria-label="Show" style={{ marginBottom: 12 }}>
+            {[['diff', 'Missing or extra'], ['short', `Missing (${c.items_short})`], ['extra', `Extra (${c.items_extra})`], ['all', 'All items']].map(([k, l]) =>
+              <button key={k} className={'chip' + (show === k ? ' on' : '')} onClick={() => setShow(k)}>{l}</button>)}
+          </div>
+          <DataTable stack="wide" fileName={`Stock check ${c.from} to ${c.to}`} rows={rows} rowKey={i => i.code} empty="No items here."
+            expand={i => <ItemLedger code={i.code} asOn={c.to} from={c.from} company={company} counted={i.counted} />}
+            cols={[
+              { key: 'code', label: 'SKU code', render: v => <span className="nowrap">{v}</span> },
+              { key: 'name', label: 'Item name', render: (v, i) => <>{v || '—'}{i.brand && <span className="sub">{i.brand}</span>}</> },
+              { key: 'brand', label: 'Brand', excelOnly: true },
+              { key: 'opening', label: `Count ${dateShort(c.from)}`, num: 1, render: units },
+              { key: 'bought', label: 'Came in', num: 1, render: inOut('bought', 'returned_in', n => `+${n} returns`), sortValue: i => Number(i.bought) + Number(i.returned_in),
+                excel: i => Number(i.bought) + Number(i.returned_in) },
+              { key: 'sold', label: 'Went out', num: 1, render: inOut('sold', 'returned_out', n => `${n} to company`), sortValue: i => Number(i.sold) + Number(i.returned_out),
+                excel: i => Number(i.sold) + Number(i.returned_out) },
+              { key: 'expected', label: 'Should have', num: 1, render: units },
+              { key: 'counted', label: `Count ${dateShort(c.to)}`, num: 1, render: (v, i) => <>{units(v)}{!i.in_count && <span className="sub">not in the count</span>}</>, excel: i => i.counted },
+              { key: 'diff', label: 'Difference', num: 1, render: (v, i) => <span className={i.status === 'short' ? 'diff-short' : i.status === 'extra' ? 'diff-extra' : ''}>{Number(v) > 0 ? '+' : ''}{units(v)}</span> },
+              { key: 'diff_value', label: 'Value', num: 1, sortValue: i => Math.abs(Number(i.diff_value || 0)), excel: i => i.diff_value,
+                render: (v, i) => v == null ? (i.status === 'ok' ? '' : <span className="sub">no rate</span>) : <span className={i.status === 'short' ? 'diff-short' : i.status === 'extra' ? 'diff-extra' : ''}>{inr(v, 0)}</span> },
+              { key: 'status', label: 'Result', render: v => <Badge tone={CHECK_STATUS[v][1]}>{CHECK_STATUS[v][0]}</Badge>, excel: i => CHECK_STATUS[i.status][0] },
+            ]} />
+        </Card>
+      )}
     </>
   );
 }
 
 /** In and out per item for the chosen dates, from the registers. */
-function StockMovement() {
-  const r = useReport('stock/movement');
+function StockMovement({ company }) {
+  const r = useReport('stock/movement', `&company=${company}`);
   return (
-    <Card title="Stock movement" desc="What came in and went out for the chosen dates, from your Purchase, Sales, Credit Note and Debit Note registers." className="stock-move">
+    <Card title="Stock movement" desc="What came in and went out for the chosen dates, from your purchase, sales and return files." className="stock-move">
       <DateBar settle={false} />
       {r.loading ? [80, 64, 72].map((w, i) => <span key={i} className="sk sk-row" style={{ width: w + '%' }} />) : r.error ? <Notice tone="bad">{r.error}</Notice> : (
         <DataTable stack="wide" fileName="Stock movement" rows={r.data.items} empty="No purchases or sales for these dates."
@@ -730,23 +884,27 @@ function SalesmanBills({ name, asOn }) {
 const LEDGER_TYPE = { purchase: ['Purchase', 'info'], credit_note: ['Return from shop', 'good'], sales: ['Sale', 'grey'], debit_note: ['Return to company', 'warn'] };
 
 /** Every purchase, sale and return of one item, newest first, with the stock after each (opens under the item row). */
-function ItemLedger({ code, asOn }) {
+function ItemLedger({ code, asOn, company, from, counted }) {
   const { settle } = useDates();
   const [s, setS] = useState({ loading: true });
+  // the stock check counts every bill; Britannia has no settled bills
+  const sq = from || company === 'britannia' ? '' : stockQ(settle);
   useEffect(() => {
     let live = true;
-    api(`/reports/stock/item?as_on=${asOn}&code=${encodeURIComponent(code)}${stockQ(settle)}`)
+    api(`/reports/stock/item?as_on=${asOn}&code=${encodeURIComponent(code)}${company ? '&company=' + company : ''}${from ? '&from=' + from : ''}${sq}`)
       .then(d => live && setS({ data: d })).catch(e => live && setS({ error: e.message }));
     return () => { live = false; };
-  }, [code, asOn, settle]);
+  }, [code, asOn, company, from, sq]);
   if (s.loading) return [80, 64, 72].map((w, i) => <span key={i} className="sk sk-row" style={{ width: w + '%' }} />);
   if (s.error) return <Notice tone="bad">{s.error}</Notice>;
   const d = s.data;
   return (
     <div className="detail-panel">
       <p className="small" style={{ margin: '0 0 8px' }}>
-        {d.base ? <>Starting stock on {date(d.base)} (Stock Statement): <b>{num(d.opening)}</b>. </> : <>Counted from your first upload. </>}
+        {d.base ? <>Stock count of {date(d.base)}: <b>{num(d.opening)}</b>. </> : <>Counted from your first upload. </>}
         {num(d.lines.length)} entr{d.lines.length === 1 ? 'y' : 'ies'} up to {date(asOn)}, newest first.
+        {counted != null && <> By these entries there should be <b>{num(d.closing)}</b> on {date(asOn)}; <b>{num(counted)}</b> were counted
+          {Number(counted) !== Number(d.closing) && <> (<span className={Number(counted) < Number(d.closing) ? 'diff-short' : 'diff-extra'}>{Number(counted) < Number(d.closing) ? 'missing' : 'extra'} {num(Math.abs(Number(counted) - Number(d.closing)))}</span>)</>}.</>}
       </p>
       <DataTable stack="wide" fileName={`Item ${code} ledger`} rows={d.lines} empty="No purchases, sales or returns for this item."
         cols={[
